@@ -158,23 +158,20 @@
       border-color: rgba(56, 189, 248, 0.5);
     }
 
-    .api-key-panel {
-      width: 100%;
-      max-width: 980px;
-      background: var(--panel-bg);
-      border: 1px solid var(--border);
-      border-radius: 12px;
-      padding: 12px 16px;
+    .api-key-control {
+      display: flex;
+      flex: 1 1 260px;
+      flex-direction: column;
+      gap: 6px;
+      min-width: 0;
     }
 
-    .api-key-panel label {
-      display: block;
-      margin-bottom: 6px;
+    .api-key-control label {
       font-size: 0.88rem;
       font-weight: 600;
     }
 
-    .api-key-panel input {
+    .api-key-control input {
       width: 100%;
       padding: 9px 12px;
       border: 1px solid var(--border);
@@ -184,13 +181,12 @@
       font-size: 0.9rem;
     }
 
-    .api-key-panel input:focus {
+    .api-key-control input:focus {
       outline: 2px solid var(--primary);
       outline-offset: 1px;
     }
 
-    .api-key-panel p {
-      margin-top: 6px;
+    .api-key-control p {
       color: var(--text-muted);
       font-size: 0.8rem;
     }
@@ -339,21 +335,21 @@
       回放保留低解析度背景
     </label>
 
+    <div class="api-key-control">
+      <label for="openRouterApiKey">OpenRouter API Key</label>
+      <input
+        id="openRouterApiKey"
+        type="password"
+        placeholder="貼上 sk-or-v1-..."
+        autocomplete="off"
+        autocapitalize="off"
+        spellcheck="false"
+      />
+      <p>只保留在此頁欄位，不會儲存或傳送；目前尚未連接 OpenRouter。</p>
+    </div>
+
     <div id="statusText" class="status-badge">正在下載 AI 模型...</div>
   </div>
-
-  <section class="api-key-panel" aria-label="OpenRouter API 金鑰">
-    <label for="openRouterApiKey">OpenRouter API Key</label>
-    <input
-      id="openRouterApiKey"
-      type="password"
-      placeholder="貼上 sk-or-v1-..."
-      autocomplete="off"
-      autocapitalize="off"
-      spellcheck="false"
-    />
-    <p>金鑰只保留在目前頁面的欄位中，不會儲存或傳送。此頁目前不會使用這個金鑰。</p>
-  </section>
 
   <div class="stage-container">
     <video id="webcam" autoplay playsinline></video>
