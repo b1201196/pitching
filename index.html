@@ -68,6 +68,41 @@
       max-width: 980px;
     }
 
+    .api-key-field {
+      display: flex;
+      flex: 1 1 260px;
+      flex-direction: column;
+      gap: 5px;
+      min-width: 220px;
+    }
+
+    .api-key-field label {
+      color: var(--text-muted);
+      font-size: 0.8rem;
+      font-weight: 600;
+    }
+
+    .api-key-field input {
+      width: 100%;
+      min-width: 0;
+      padding: 9px 11px;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      background: var(--panel-alt);
+      color: var(--text-main);
+      font-size: 0.9rem;
+    }
+
+    .api-key-field input:focus {
+      outline: 2px solid var(--primary);
+      outline-offset: 1px;
+    }
+
+    .api-key-field small {
+      color: var(--text-muted);
+      font-size: 0.75rem;
+    }
+
     button {
       background-color: var(--primary);
       color: #0f172a;
@@ -302,6 +337,19 @@
       <input type="checkbox" id="saveBgCheck" checked />
       回放保留低解析度背景
     </label>
+
+    <div class="api-key-field">
+      <label for="openrouterApiKey">OpenRouter API Key</label>
+      <input
+        type="password"
+        id="openrouterApiKey"
+        placeholder="貼上 sk-or-v1-..."
+        autocomplete="off"
+        autocapitalize="off"
+        spellcheck="false"
+      />
+      <small>此頁不會儲存或傳送此金鑰。</small>
+    </div>
 
     <div id="statusText" class="status-badge">正在下載 AI 模型...</div>
   </div>
