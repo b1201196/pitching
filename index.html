@@ -191,6 +191,51 @@
       font-size: 0.8rem;
     }
 
+    .api-key-actions {
+      display: flex;
+      gap: 8px;
+    }
+
+    .api-key-status {
+      min-height: 1.2em;
+    }
+
+    .api-key-status.error,
+    .ai-feedback-status.error {
+      color: var(--danger);
+    }
+
+    .api-key-status.success {
+      color: var(--success);
+    }
+
+    .ai-feedback {
+      width: 100%;
+      max-width: 980px;
+      padding: 14px 16px;
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      background: var(--panel-bg);
+    }
+
+    .ai-feedback h2 {
+      margin-bottom: 8px;
+      font-size: 1rem;
+    }
+
+    .ai-feedback p,
+    .ai-feedback-content {
+      color: var(--text-muted);
+      font-size: 0.9rem;
+      line-height: 1.6;
+    }
+
+    .ai-feedback-content {
+      margin-top: 8px;
+      color: var(--text-main);
+      white-space: pre-wrap;
+    }
+
     .stage-container {
       position: relative;
       width: 100%;
@@ -345,7 +390,12 @@
         autocapitalize="off"
         spellcheck="false"
       />
-      <p>只保留在此頁欄位，不會儲存或傳送；目前尚未連接 OpenRouter。</p>
+      <div class="api-key-actions">
+        <button id="activateApiKeyBtn" type="button">驗證並啟用</button>
+      </div>
+      <p id="apiKeyStatus" class="api-key-status" role="status" aria-live="polite">
+        金鑰只暫存在此分頁；驗證時會傳送至 OpenRouter。啟用後錄影，系統會傳送動作摘要（不含影像）產生建議。
+      </p>
     </div>
 
     <div id="statusText" class="status-badge">正在下載 AI 模型...</div>
@@ -377,6 +427,14 @@
       <input type="range" id="timelineSlider" min="0" max="0" value="0" />
     </div>
   </div>
+
+  <section class="ai-feedback" aria-live="polite">
+    <h2>AI 投球動作建議</h2>
+    <p id="aiFeedbackStatus" class="ai-feedback-status">
+      請先輸入並啟用 OpenRouter API Key；錄製投球後會自動產生建議。
+    </p>
+    <div id="aiFeedbackContent" class="ai-feedback-content"></div>
+  </section>
 
   <div class="legend">
     <h2>COCO 標準 17 關鍵點對照表</h2>
@@ -445,6 +503,11 @@
     const statusText = document.getElementById("statusText");
     const placeholder = document.getElementById("placeholder");
     const legendGrid = document.getElementById("legendGrid");
+    const openRouterApiKeyInput = document.getElementById("openRouterApiKey");
+    const activateApiKeyBtn = document.getElementById("activateApiKeyBtn");
+    const apiKeyStatus = document.getElementById("apiKeyStatus");
+    const aiFeedbackStatus = document.getElementById("aiFeedbackStatus");
+    const aiFeedbackContent = document.getElementById("aiFeedbackContent");
 
     const replayPanel = document.getElementById("replayPanel");
     const playPauseBtn = document.getElementById("playPauseBtn");
@@ -463,6 +526,8 @@
     let liveRafId = null;
     let replayRafId = null;
     let lastVideoTime = -1;
+    let activeOpenRouterApiKey = "";
+    let aiCoachingInProgress = false;
 
     const pitchState = {
       phase: "READY",
@@ -492,6 +557,155 @@
     function setStatus(text, type = "") {
       statusText.textContent = text;
       statusText.className = "status-badge" + (type ? ` ${type}` : "");
+    }
+
+    async function readOpenRouterError(response) {
+      try {
+        const body = await response.json();
+        return body.error?.message || body.message || `HTTP ${response.status}`;
+      } catch {
+        return `HTTP ${response.status}`;
+      }
+    }
+
+    openRouterApiKeyInput.addEventListener("input", () => {
+      if (openRouterApiKeyInput.value.trim() !== activeOpenRouterApiKey) {
+        activeOpenRouterApiKey = "";
+        apiKeyStatus.textContent = "金鑰已變更，請重新驗證後使用。";
+        apiKeyStatus.className = "api-key-status";
+      }
+    });
+
+    activateApiKeyBtn.addEventListener("click", async () => {
+      const apiKey = openRouterApiKeyInput.value.trim();
+      if (!apiKey) {
+        activeOpenRouterApiKey = "";
+        apiKeyStatus.textContent = "請先輸入 OpenRouter API Key。";
+        apiKeyStatus.className = "api-key-status error";
+        return;
+      }
+
+      activateApiKeyBtn.disabled = true;
+      apiKeyStatus.textContent = "正在驗證 API Key...";
+      apiKeyStatus.className = "api-key-status";
+      try {
+        const response = await fetch("https://openrouter.ai/api/v1/key", {
+          headers: { Authorization: `Bearer ${apiKey}` }
+        });
+        if (!response.ok) {
+          throw new Error(await readOpenRouterError(response));
+        }
+        if (openRouterApiKeyInput.value.trim() !== apiKey) {
+          throw new Error("驗證期間金鑰已變更，請重新驗證。");
+        }
+        activeOpenRouterApiKey = apiKey;
+        apiKeyStatus.textContent = "API Key 驗證成功；完成錄影後會自動產生 AI 建議。";
+        apiKeyStatus.className = "api-key-status success";
+      } catch (err) {
+        activeOpenRouterApiKey = "";
+        apiKeyStatus.textContent = `API Key 驗證失敗：${err.message}`;
+        apiKeyStatus.className = "api-key-status error";
+      } finally {
+        activateApiKeyBtn.disabled = false;
+      }
+    });
+
+    function summarizeRecordedPitch() {
+      const analyses = recorder.frames
+        .map((frame) => frame.analysis)
+        .filter((analysis) => analysis && analysis.elbowAngle !== null);
+      if (analyses.length === 0) return null;
+
+      const angles = analyses.map((analysis) => analysis.elbowAngle);
+      const phaseCounts = {};
+      const feedbackCounts = {};
+      for (const analysis of analyses) {
+        const phase = PHASE_LABELS[analysis.phase] || analysis.phase;
+        phaseCounts[phase] = (phaseCounts[phase] || 0) + 1;
+        feedbackCounts[analysis.feedback] = (feedbackCounts[analysis.feedback] || 0) + 1;
+      }
+
+      return {
+        recordedFrameCount: recorder.frames.length,
+        analyzedFrameCount: analyses.length,
+        pitchCount: analyses[analyses.length - 1].repCount,
+        elbowAngleDegrees: {
+          min: Math.min(...angles),
+          max: Math.max(...angles),
+          average: Math.round(angles.reduce((sum, angle) => sum + angle, 0) / angles.length)
+        },
+        phaseFrameCounts: phaseCounts,
+        existingLocalCoachingCues: Object.entries(feedbackCounts)
+          .sort((a, b) => b[1] - a[1])
+          .slice(0, 4)
+          .map(([feedback, frames]) => ({ feedback, frames }))
+      };
+    }
+
+    async function requestAiCoaching() {
+      if (!activeOpenRouterApiKey) {
+        aiFeedbackStatus.textContent = "尚未啟用 API Key；請輸入並按「驗證並啟用」，再重新錄影。";
+        aiFeedbackStatus.className = "ai-feedback-status";
+        aiFeedbackContent.textContent = "";
+        return;
+      }
+
+      const summary = summarizeRecordedPitch();
+      if (!summary) {
+        aiFeedbackStatus.textContent = "這段錄影沒有足夠的姿勢資料可供分析，請確認身體在畫面中並重新錄影。";
+        aiFeedbackStatus.className = "ai-feedback-status error";
+        aiFeedbackContent.textContent = "";
+        return;
+      }
+
+      aiCoachingInProgress = true;
+      recordBtn.disabled = true;
+      aiFeedbackStatus.textContent = "正在請 AI 分析投球動作摘要...";
+      aiFeedbackStatus.className = "ai-feedback-status";
+      aiFeedbackContent.textContent = "";
+
+      try {
+        const response = await fetch("https://openrouter.ai/api/v1/chat/completions", {
+          method: "POST",
+          headers: {
+            Authorization: `Bearer ${activeOpenRouterApiKey}`,
+            "Content-Type": "application/json"
+          },
+          body: JSON.stringify({
+            model: "openai/gpt-4o-mini",
+            messages: [
+              {
+                role: "system",
+                content: "你是專業且安全的棒球投球動作教練。請用繁體中文，根據提供的姿勢角度、階段統計與本地提示，給出 2 至 4 點簡短、具體且可執行的建議。只根據資料作判斷，不要假裝看到了影片或推測未提供的動作；資料不足時明確說明。避免醫療診斷。"
+              },
+              {
+                role: "user",
+                content: `請分析這次投球錄影的動作摘要：\n${JSON.stringify(summary)}`
+              }
+            ]
+          })
+        });
+        const payload = await response.json().catch(() => null);
+        if (!response.ok) {
+          throw new Error(
+            payload?.error?.message || `OpenRouter 回應錯誤（HTTP ${response.status}）。`
+          );
+        }
+
+        const advice = payload?.choices?.[0]?.message?.content;
+        if (typeof advice !== "string" || !advice.trim()) {
+          throw new Error("OpenRouter 未回傳可顯示的建議內容。");
+        }
+        aiFeedbackContent.textContent = advice.trim();
+        aiFeedbackStatus.textContent = "分析完成。只傳送了姿勢統計摘要，沒有傳送錄影片段或影像。";
+        aiFeedbackStatus.className = "ai-feedback-status";
+      } catch (err) {
+        aiFeedbackStatus.textContent = `AI 分析失敗：${err.message}`;
+        aiFeedbackStatus.className = "ai-feedback-status error";
+      } finally {
+        aiCoachingInProgress = false;
+        recordBtn.disabled = !webcamRunning;
+      }
     }
 
     function clearRecordedFrames() {
@@ -814,7 +1028,7 @@
           placeholder.style.display = "none";
           toggleCamBtn.textContent = "關閉相機";
           toggleCamBtn.classList.add("stop");
-          recordBtn.disabled = false;
+          recordBtn.disabled = aiCoachingInProgress;
           setStatus("即時偵測中", "ready");
           predictWebcam();
         };
@@ -917,6 +1131,9 @@
       clearRecordedFrames();
       recorder.isRecording = true;
       recordBtn.disabled = true;
+      aiFeedbackContent.textContent = "";
+      aiFeedbackStatus.textContent = "錄影完成後會自動產生動作建議。";
+      aiFeedbackStatus.className = "ai-feedback-status";
       setStatus("錄製投球片段中（3 秒）...", "recording");
 
       recorder.timerId = setTimeout(() => {
@@ -955,6 +1172,7 @@
       showFrameAt(0);
       if (replayRafId) cancelAnimationFrame(replayRafId);
       replayRafId = requestAnimationFrame(replayLoop);
+      void requestAiCoaching();
     }
 
     function exitReplayMode() {
